@@ -1,0 +1,1409 @@
+# =============================================================================
+#  UniFi clients opschonen — dashboardkaart (Ultra Card, Nederlands)
+# -----------------------------------------------------------------------------
+#  Nodig:
+#    1. Het package unifi_cleanup_nl.yaml (geïnstalleerd en HA herstart/herladen).
+#       Deze kaart gebruikt de schakelaar input_boolean.unifi_cleanup_schedule_enabled
+#       die alleen in de Nederlandse versie van het package zit.
+#    2. Ultra Card van WJDDesigns, versie 3.14 of nieuwer
+#       https://github.com/WJDDesigns/Ultra-Card
+#
+#  ULTRA CARD INSTALLEREN
+#
+#  A) Home Assistant 2026.11 en nieuwer: ingebouwde Marketplace (vervangt HACS)
+#     1. Instellingen → Marketplace.
+#        Alleen de eerste keer: accepteer de melding van de Marketplace,
+#        anders kan er niets geïnstalleerd worden.
+#     2. Zoek "Ultra Card" (filter: Dashboard) → openen → Downloaden.
+#     3. Herlaad de browser (Ctrl+Shift+R / Cmd+Shift+R).
+#     Directe link (werkt als My Home Assistant is ingesteld):
+#     https://my.home-assistant.io/redirect/marketplace_repository/?owner=WJDDesigns&repository=Ultra-Card&category=plugin
+#     Al via HACS geïnstalleerd? Dan verhuist hij vanzelf naar de Marketplace
+#     bij de update naar 2026.11.
+#
+#  B) Home Assistant 2026.10 en ouder: HACS
+#     0. HACS zelf moet geïnstalleerd zijn: https://hacs.xyz
+#     1. HACS → zoek "Ultra Card" (type: Dashboard) → openen → Downloaden.
+#     2. Herstart Home Assistant en herlaad daarna de browser (Ctrl+Shift+R).
+#     Directe link:
+#     https://my.home-assistant.io/redirect/hacs_repository/?owner=WJDDesigns&repository=Ultra-Card&category=plugin
+#
+#  A en B voegen de dashboard-resource automatisch toe. Alleen als je
+#  dashboard-resources in YAML beheert (lovelace: resources:) voeg je die zelf
+#  toe; het installatievenster toont de juiste regel.
+#
+#  C) Handmatig (zonder Marketplace/HACS): download ALLE bestanden van de
+#     laatste release (https://github.com/WJDDesigns/Ultra-Card/releases) naar
+#     config/www/ultra-card/, dan Instellingen → Dashboards → ⋮ → Resources →
+#     Resource toevoegen: /local/ultra-card/ultra-card.js, type "JavaScript-module".
+#
+#  DEZE KAART TOEVOEGEN
+#     Dashboard bewerken → Kaart toevoegen → Handmatig → plak alles hieronder
+#     (het hele bestand mag; HA haalt deze commentaarregels weg bij opslaan).
+#     Later aanpassen: open de kaart → de builder van Ultra Card, of "Code-editor tonen".
+# =============================================================================
+type: custom:ultra-card
+_config_version: 2
+card_padding: 16
+layout:
+  rows:
+  - id: row-unifi-cleanup-02
+    columns:
+    - id: col-unifi-cleanup-03
+      modules:
+      - id: markdown-unifi-cleanup-01
+        type: markdown
+        markdown_content: |
+          ## UniFi clients opschonen
+          {%- set c = 'sensor.unifi_cleanup_candidates' %}
+          {%- set api = state_attr(c, 'api_status') %}
+          {%- set host = state_attr(c, 'controller') or states('input_text.unifi_cleanup_setting_ip_address') %}
+          {%- set scan = state_attr(c, 'last_scan') %}
+          {%- set auto_on = is_state('input_boolean.unifi_cleanup_schedule_enabled', 'on') %}
+          {%- set rules_on = is_state('input_boolean.unifi_cleanup_seen_rule', 'on') or is_state('input_boolean.unifi_cleanup_connected_rule', 'on') %}
+          {%- set nxt = states('sensor.unifi_cleanup_next_run') %}
+          {%- set wd = ['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za'] %}
+
+          **Controller:** {{ host if host not in ['', 'unknown', 'unavailable', None] else 'niet ingevuld' }}
+          · **API:** {{ 'OK' if api | string == '200' else (api if api else 'wacht op eerste scan') }}
+          · **Laatste scan:** {{ as_timestamp(scan) | timestamp_custom('%d-%m %H:%M') if scan else '–' }}
+
+          **Schema:** {% if not auto_on %}automatisch opschonen staat **uit**{% elif not rules_on %}geen regel aan, er wordt niets uitgevoerd{% elif nxt not in ['unknown', 'unavailable'] %}volgende run {{ wd[as_timestamp(nxt) | timestamp_custom('%w') | int] }} {{ as_timestamp(nxt) | timestamp_custom('%d-%m %H:%M') }}{% else %}niet gepland{% endif %}
+        enable_html: false
+        enable_tables: true
+        enable_code_highlighting: false
+        unified_template_mode: false
+        unified_template: ''
+        font_size: 14
+        module_name: Status
+        tap_action:
+          action: nothing
+        hold_action:
+          action: nothing
+        double_tap_action:
+          action: nothing
+        display_mode: always
+        display_conditions: []
+      vertical_alignment: stretch
+      horizontal_alignment: stretch
+    column_layout: 1-col
+    design:
+      margin_top: 8px
+      margin_bottom: 8px
+  - id: row-unifi-cleanup-13
+    columns:
+    - id: col-unifi-cleanup-14
+      modules:
+      - id: grid-layout-unifi-cleanup-12
+        type: grid_layout
+        modules:
+        - id: info-unifi-cleanup-05
+          type: info
+          info_entities:
+          - id: info-item-unifi-cleanup-04
+            entity: sensor.unifi_cleanup_total_clients
+            name: Clients
+            icon: mdi:devices
+            show_icon: true
+            show_name: true
+            show_state: true
+            show_units: true
+            text_size: 20
+            name_size: 12
+            icon_size: 26
+            text_bold: true
+            text_italic: false
+            text_uppercase: false
+            text_strikethrough: false
+            name_bold: false
+            name_italic: false
+            name_uppercase: false
+            name_strikethrough: false
+            icon_color: var(--primary-color)
+            name_color: var(--secondary-text-color)
+            text_color: var(--primary-text-color)
+            state_color: var(--primary-text-color)
+            click_action: more-info
+            navigation_path: ''
+            url: ''
+            service: ''
+            service_data: {}
+            unified_template_mode: false
+            unified_template: ''
+            ignore_entity_state_config: false
+            icon_position: top
+            icon_alignment: center
+            name_alignment: center
+            state_alignment: center
+            overall_alignment: center
+            icon_gap: 6
+            name_value_layout: vertical
+            name_value_order: value-first
+            name_value_gap: 2
+            content_distribution: normal
+          columns: 1
+          gap: 12
+          allow_wrap: true
+          module_name: 'Tegel: Clients'
+          tap_action:
+            action: nothing
+          hold_action:
+            action: nothing
+          double_tap_action:
+            action: nothing
+          display_mode: always
+          display_conditions: []
+        - id: info-unifi-cleanup-07
+          type: info
+          info_entities:
+          - id: info-item-unifi-cleanup-06
+            entity: sensor.unifi_cleanup_candidates
+            name: Klaar voor verwijderen
+            icon: mdi:broom
+            show_icon: true
+            show_name: true
+            show_state: true
+            show_units: true
+            text_size: 20
+            name_size: 12
+            icon_size: 26
+            text_bold: true
+            text_italic: false
+            text_uppercase: false
+            text_strikethrough: false
+            name_bold: false
+            name_italic: false
+            name_uppercase: false
+            name_strikethrough: false
+            icon_color: var(--warning-color)
+            name_color: var(--secondary-text-color)
+            text_color: var(--primary-text-color)
+            state_color: var(--primary-text-color)
+            click_action: more-info
+            navigation_path: ''
+            url: ''
+            service: ''
+            service_data: {}
+            unified_template_mode: false
+            unified_template: ''
+            ignore_entity_state_config: false
+            icon_position: top
+            icon_alignment: center
+            name_alignment: center
+            state_alignment: center
+            overall_alignment: center
+            icon_gap: 6
+            name_value_layout: vertical
+            name_value_order: value-first
+            name_value_gap: 2
+            content_distribution: normal
+          columns: 1
+          gap: 12
+          allow_wrap: true
+          module_name: 'Tegel: Klaar voor verwijderen'
+          tap_action:
+            action: nothing
+          hold_action:
+            action: nothing
+          double_tap_action:
+            action: nothing
+          display_mode: always
+          display_conditions: []
+        - id: info-unifi-cleanup-09
+          type: info
+          info_entities:
+          - id: info-item-unifi-cleanup-08
+            entity: sensor.unifi_cleanup_seen_rule_matches
+            name: Niet gezien (dagen)
+            icon: mdi:calendar-remove
+            show_icon: true
+            show_name: true
+            show_state: true
+            show_units: true
+            text_size: 20
+            name_size: 12
+            icon_size: 26
+            text_bold: true
+            text_italic: false
+            text_uppercase: false
+            text_strikethrough: false
+            name_bold: false
+            name_italic: false
+            name_uppercase: false
+            name_strikethrough: false
+            icon_color: var(--primary-color)
+            name_color: var(--secondary-text-color)
+            text_color: var(--primary-text-color)
+            state_color: var(--primary-text-color)
+            click_action: more-info
+            navigation_path: ''
+            url: ''
+            service: ''
+            service_data: {}
+            unified_template_mode: false
+            unified_template: ''
+            ignore_entity_state_config: false
+            icon_position: top
+            icon_alignment: center
+            name_alignment: center
+            state_alignment: center
+            overall_alignment: center
+            icon_gap: 6
+            name_value_layout: vertical
+            name_value_order: value-first
+            name_value_gap: 2
+            content_distribution: normal
+          columns: 1
+          gap: 12
+          allow_wrap: true
+          module_name: 'Tegel: Niet gezien'
+          tap_action:
+            action: nothing
+          hold_action:
+            action: nothing
+          double_tap_action:
+            action: nothing
+          display_mode: always
+          display_conditions: []
+        - id: info-unifi-cleanup-11
+          type: info
+          info_entities:
+          - id: info-item-unifi-cleanup-10
+            entity: sensor.unifi_cleanup_connected_rule_matches
+            name: Blips (seconden)
+            icon: mdi:timer-cog-outline
+            show_icon: true
+            show_name: true
+            show_state: true
+            show_units: true
+            text_size: 20
+            name_size: 12
+            icon_size: 26
+            text_bold: true
+            text_italic: false
+            text_uppercase: false
+            text_strikethrough: false
+            name_bold: false
+            name_italic: false
+            name_uppercase: false
+            name_strikethrough: false
+            icon_color: var(--primary-color)
+            name_color: var(--secondary-text-color)
+            text_color: var(--primary-text-color)
+            state_color: var(--primary-text-color)
+            click_action: more-info
+            navigation_path: ''
+            url: ''
+            service: ''
+            service_data: {}
+            unified_template_mode: false
+            unified_template: ''
+            ignore_entity_state_config: false
+            icon_position: top
+            icon_alignment: center
+            name_alignment: center
+            state_alignment: center
+            overall_alignment: center
+            icon_gap: 6
+            name_value_layout: vertical
+            name_value_order: value-first
+            name_value_gap: 2
+            content_distribution: normal
+          columns: 1
+          gap: 12
+          allow_wrap: true
+          module_name: 'Tegel: Blips'
+          tap_action:
+            action: nothing
+          hold_action:
+            action: nothing
+          double_tap_action:
+            action: nothing
+          display_mode: always
+          display_conditions: []
+        column_mode: fixed
+        columns: 4
+        min_column_width: 140px
+        gap: 12
+        dense_packing: false
+        item_alignment: stretch
+        mobile_breakpoint: 600
+        mobile_columns: 2
+        item_spans: {}
+        module_name: Inzicht
+        tap_action:
+          action: nothing
+        hold_action:
+          action: nothing
+        double_tap_action:
+          action: nothing
+        display_mode: always
+        display_conditions: []
+      vertical_alignment: stretch
+      horizontal_alignment: stretch
+    column_layout: 1-col
+    design:
+      margin_top: 8px
+      margin_bottom: 8px
+  - id: row-unifi-cleanup-24
+    columns:
+    - id: col-unifi-cleanup-25
+      modules:
+      - id: grid-layout-unifi-cleanup-23
+        type: grid_layout
+        modules:
+        - id: info-unifi-cleanup-16
+          type: info
+          info_entities:
+          - id: info-item-unifi-cleanup-15
+            entity: sensor.unifi_cleanup_total_clients
+            name: Beschermd
+            icon: mdi:shield-check
+            show_icon: true
+            show_name: true
+            show_state: true
+            show_units: true
+            text_size: 20
+            name_size: 12
+            icon_size: 26
+            text_bold: true
+            text_italic: false
+            text_uppercase: false
+            text_strikethrough: false
+            name_bold: false
+            name_italic: false
+            name_uppercase: false
+            name_strikethrough: false
+            icon_color: var(--success-color)
+            name_color: var(--secondary-text-color)
+            text_color: var(--primary-text-color)
+            state_color: var(--primary-text-color)
+            click_action: more-info
+            navigation_path: ''
+            url: ''
+            service: ''
+            service_data: {}
+            unified_template_mode: false
+            unified_template: ''
+            ignore_entity_state_config: false
+            icon_position: top
+            icon_alignment: center
+            name_alignment: center
+            state_alignment: center
+            overall_alignment: center
+            icon_gap: 6
+            name_value_layout: vertical
+            name_value_order: value-first
+            name_value_gap: 2
+            content_distribution: normal
+            attribute: protected_clients
+          columns: 1
+          gap: 12
+          allow_wrap: true
+          module_name: 'Tegel: Beschermd'
+          tap_action:
+            action: nothing
+          hold_action:
+            action: nothing
+          double_tap_action:
+            action: nothing
+          display_mode: always
+          display_conditions: []
+        - id: info-unifi-cleanup-18
+          type: info
+          info_entities:
+          - id: info-item-unifi-cleanup-17
+            entity: sensor.unifi_cleanup_total_clients
+            name: Gezien < 24 u
+            icon: mdi:access-point-network
+            show_icon: true
+            show_name: true
+            show_state: true
+            show_units: true
+            text_size: 20
+            name_size: 12
+            icon_size: 26
+            text_bold: true
+            text_italic: false
+            text_uppercase: false
+            text_strikethrough: false
+            name_bold: false
+            name_italic: false
+            name_uppercase: false
+            name_strikethrough: false
+            icon_color: var(--primary-color)
+            name_color: var(--secondary-text-color)
+            text_color: var(--primary-text-color)
+            state_color: var(--primary-text-color)
+            click_action: more-info
+            navigation_path: ''
+            url: ''
+            service: ''
+            service_data: {}
+            unified_template_mode: false
+            unified_template: ''
+            ignore_entity_state_config: false
+            icon_position: top
+            icon_alignment: center
+            name_alignment: center
+            state_alignment: center
+            overall_alignment: center
+            icon_gap: 6
+            name_value_layout: vertical
+            name_value_order: value-first
+            name_value_gap: 2
+            content_distribution: normal
+            attribute: recently_seen_clients
+          columns: 1
+          gap: 12
+          allow_wrap: true
+          module_name: 'Tegel: Gezien < 24 u'
+          tap_action:
+            action: nothing
+          hold_action:
+            action: nothing
+          double_tap_action:
+            action: nothing
+          display_mode: always
+          display_conditions: []
+        - id: info-unifi-cleanup-20
+          type: info
+          info_entities:
+          - id: info-item-unifi-cleanup-19
+            entity: sensor.unifi_cleanup_total_clients
+            name: Vast IP
+            icon: mdi:ip-outline
+            show_icon: true
+            show_name: true
+            show_state: true
+            show_units: true
+            text_size: 20
+            name_size: 12
+            icon_size: 26
+            text_bold: true
+            text_italic: false
+            text_uppercase: false
+            text_strikethrough: false
+            name_bold: false
+            name_italic: false
+            name_uppercase: false
+            name_strikethrough: false
+            icon_color: var(--primary-color)
+            name_color: var(--secondary-text-color)
+            text_color: var(--primary-text-color)
+            state_color: var(--primary-text-color)
+            click_action: more-info
+            navigation_path: ''
+            url: ''
+            service: ''
+            service_data: {}
+            unified_template_mode: false
+            unified_template: ''
+            ignore_entity_state_config: false
+            icon_position: top
+            icon_alignment: center
+            name_alignment: center
+            state_alignment: center
+            overall_alignment: center
+            icon_gap: 6
+            name_value_layout: vertical
+            name_value_order: value-first
+            name_value_gap: 2
+            content_distribution: normal
+            attribute: clients_with_fixed_ip
+          columns: 1
+          gap: 12
+          allow_wrap: true
+          module_name: 'Tegel: Vast IP'
+          tap_action:
+            action: nothing
+          hold_action:
+            action: nothing
+          double_tap_action:
+            action: nothing
+          display_mode: always
+          display_conditions: []
+        - id: info-unifi-cleanup-22
+          type: info
+          info_entities:
+          - id: info-item-unifi-cleanup-21
+            entity: sensor.unifi_cleanup_total_clients
+            name: Met alias
+            icon: mdi:label-outline
+            show_icon: true
+            show_name: true
+            show_state: true
+            show_units: true
+            text_size: 20
+            name_size: 12
+            icon_size: 26
+            text_bold: true
+            text_italic: false
+            text_uppercase: false
+            text_strikethrough: false
+            name_bold: false
+            name_italic: false
+            name_uppercase: false
+            name_strikethrough: false
+            icon_color: var(--primary-color)
+            name_color: var(--secondary-text-color)
+            text_color: var(--primary-text-color)
+            state_color: var(--primary-text-color)
+            click_action: more-info
+            navigation_path: ''
+            url: ''
+            service: ''
+            service_data: {}
+            unified_template_mode: false
+            unified_template: ''
+            ignore_entity_state_config: false
+            icon_position: top
+            icon_alignment: center
+            name_alignment: center
+            state_alignment: center
+            overall_alignment: center
+            icon_gap: 6
+            name_value_layout: vertical
+            name_value_order: value-first
+            name_value_gap: 2
+            content_distribution: normal
+            attribute: clients_with_alias
+          columns: 1
+          gap: 12
+          allow_wrap: true
+          module_name: 'Tegel: Met alias'
+          tap_action:
+            action: nothing
+          hold_action:
+            action: nothing
+          double_tap_action:
+            action: nothing
+          display_mode: always
+          display_conditions: []
+        column_mode: fixed
+        columns: 4
+        min_column_width: 140px
+        gap: 12
+        dense_packing: false
+        item_alignment: stretch
+        mobile_breakpoint: 600
+        mobile_columns: 2
+        item_spans: {}
+        module_name: Verdeling clients
+        tap_action:
+          action: nothing
+        hold_action:
+          action: nothing
+        double_tap_action:
+          action: nothing
+        display_mode: always
+        display_conditions: []
+      vertical_alignment: stretch
+      horizontal_alignment: stretch
+    column_layout: 1-col
+    design:
+      margin_top: 8px
+      margin_bottom: 8px
+  - id: row-unifi-cleanup-30
+    columns:
+    - id: col-unifi-cleanup-31
+      modules:
+      - id: markdown-unifi-cleanup-26
+        type: markdown
+        markdown_content: |
+          {%- set l = 'sensor.unifi_cleanup_last_run' %}
+          {%- set wd = ['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za'] %}
+          {%- set by = state_attr(l, 'triggered_by') %}
+          {%- if states(l) not in ['unknown', 'unavailable'] %}
+          **Laatste run:** {{ wd[as_timestamp(states(l)) | timestamp_custom('%w') | int] }} {{ as_timestamp(states(l)) | timestamp_custom('%d-%m %H:%M') }} ({{ {'manual': 'handmatig', 'schedule': 'schema'}.get(by, by) }})
+          · **Verwijderd:** {{ state_attr(l, 'removed') }} · **Resultaat:** {{ state_attr(l, 'result') }}
+          {%- else %}
+          **Laatste run:** nog niet uitgevoerd
+          {%- endif %}
+        enable_html: false
+        enable_tables: true
+        enable_code_highlighting: false
+        unified_template_mode: false
+        unified_template: ''
+        font_size: 13
+        module_name: Laatste run
+        tap_action:
+          action: nothing
+        hold_action:
+          action: nothing
+        double_tap_action:
+          action: nothing
+        display_mode: always
+        display_conditions: []
+      - id: grid-layout-unifi-cleanup-29
+        type: grid_layout
+        modules:
+        - id: button-unifi-cleanup-27
+          type: button
+          label: Nu opschonen
+          style: theme
+          alignment: justify
+          icon: mdi:broom
+          icon_position: before
+          show_icon: true
+          icon_size: 22px
+          background_color: var(--warning-color)
+          text_color: white
+          tap_action:
+            action: perform-action
+            perform_action: script.turn_on
+            target:
+              entity_id: script.unifi_cleanup_run
+          hold_action:
+            action: nothing
+          double_tap_action:
+            action: nothing
+          module_name: Nu opschonen
+          design:
+            hover_effect:
+              effect: glow
+          display_mode: always
+          display_conditions: []
+          confirm_action: true
+          confirm_action_show_confirm_button: true
+          confirm_action_show_cancel_button: true
+          confirm_action_confirm_text: Opschonen
+          confirm_action_cancel_text: Annuleren
+        - id: button-unifi-cleanup-28
+          type: button
+          label: Opnieuw scannen
+          style: theme
+          alignment: justify
+          icon: mdi:refresh
+          icon_position: before
+          show_icon: true
+          icon_size: 22px
+          background_color: var(--primary-color)
+          text_color: white
+          tap_action:
+            action: perform-action
+            perform_action: script.turn_on
+            target:
+              entity_id: script.unifi_cleanup_refresh
+          hold_action:
+            action: nothing
+          double_tap_action:
+            action: nothing
+          module_name: Opnieuw scannen
+          design:
+            hover_effect:
+              effect: glow
+          display_mode: always
+          display_conditions: []
+        column_mode: fixed
+        columns: 2
+        min_column_width: 140px
+        gap: 12
+        dense_packing: false
+        item_alignment: stretch
+        mobile_breakpoint: 600
+        mobile_columns: 2
+        item_spans: {}
+        module_name: Acties
+        tap_action:
+          action: nothing
+        hold_action:
+          action: nothing
+        double_tap_action:
+          action: nothing
+        display_mode: always
+        display_conditions: []
+      vertical_alignment: stretch
+      horizontal_alignment: stretch
+    column_layout: 1-col
+    design:
+      margin_top: 8px
+      margin_bottom: 8px
+  - id: row-unifi-cleanup-39
+    columns:
+    - id: col-unifi-cleanup-40
+      modules:
+      - id: accordion-unifi-cleanup-38
+        type: accordion
+        modules:
+        - id: grid-layout-unifi-cleanup-36
+          type: grid_layout
+          modules:
+          - id: boolean-input-unifi-cleanup-32
+            type: boolean_input
+            entity: input_boolean.unifi_cleanup_seen_rule
+            toggle_style: switch
+            content_alignment: none
+            show_label: true
+            label: Niet gezien in meer dan … dagen
+            show_entity_name: false
+            show_state_text: true
+            on_text: Aan
+            off_text: Uit
+            font_size: 14
+            text_color: var(--primary-text-color)
+            on_color: var(--primary-color)
+            off_color: 'var(--disabled-color, #bdbdbd)'
+            module_name: Schakelaar niet gezien
+            tap_action:
+              action: nothing
+            hold_action:
+              action: nothing
+            double_tap_action:
+              action: nothing
+            display_mode: always
+            display_conditions: []
+          - id: number-input-unifi-cleanup-33
+            type: number_input
+            entity: input_number.unifi_cleanup_seen_less_than
+            input_appearance: outlined
+            show_label: true
+            label: Dagen
+            show_stepper: true
+            show_unit: true
+            font_size: 16
+            text_color: var(--primary-text-color)
+            focus_color: var(--primary-color)
+            module_name: Dagen niet gezien
+            tap_action:
+              action: nothing
+            hold_action:
+              action: nothing
+            double_tap_action:
+              action: nothing
+            display_mode: always
+            display_conditions: []
+          - id: boolean-input-unifi-cleanup-34
+            type: boolean_input
+            entity: input_boolean.unifi_cleanup_connected_rule
+            toggle_style: switch
+            content_alignment: none
+            show_label: true
+            label: Korter gezien dan … seconden (blips)
+            show_entity_name: false
+            show_state_text: true
+            on_text: Aan
+            off_text: Uit
+            font_size: 14
+            text_color: var(--primary-text-color)
+            on_color: var(--primary-color)
+            off_color: 'var(--disabled-color, #bdbdbd)'
+            module_name: Schakelaar blips
+            tap_action:
+              action: nothing
+            hold_action:
+              action: nothing
+            double_tap_action:
+              action: nothing
+            display_mode: always
+            display_conditions: []
+          - id: number-input-unifi-cleanup-35
+            type: number_input
+            entity: input_number.unifi_cleanup_connected_less_than
+            input_appearance: outlined
+            show_label: true
+            label: Seconden
+            show_stepper: true
+            show_unit: true
+            font_size: 16
+            text_color: var(--primary-text-color)
+            focus_color: var(--primary-color)
+            module_name: Seconden blips
+            tap_action:
+              action: nothing
+            hold_action:
+              action: nothing
+            double_tap_action:
+              action: nothing
+            display_mode: always
+            display_conditions: []
+          column_mode: fixed
+          columns: 2
+          min_column_width: 140px
+          gap: 12
+          dense_packing: false
+          item_alignment: stretch
+          mobile_breakpoint: 600
+          mobile_columns: 1
+          item_spans: {}
+          module_name: Raster regels
+          tap_action:
+            action: nothing
+          hold_action:
+            action: nothing
+          double_tap_action:
+            action: nothing
+          display_mode: always
+          display_conditions: []
+        - id: markdown-unifi-cleanup-37
+          type: markdown
+          markdown_content: '**Niet gezien in meer dan … dagen**: de laatste keer dat UniFi de client zag is langer geleden
+            dan dit. **Korter gezien dan … seconden**: de tijd tussen de eerste en de laatste keer gezien was korter dan dit
+            (een blip; UniFi houdt geen verbindingstijd bij). Een client wordt vergeten als hij voldoet aan een regel die
+            aan staat.'
+          enable_html: false
+          enable_tables: true
+          enable_code_highlighting: false
+          unified_template_mode: false
+          unified_template: ''
+          font_size: 12
+          module_name: Uitleg regels
+          tap_action:
+            action: nothing
+          hold_action:
+            action: nothing
+          double_tap_action:
+            action: nothing
+          display_mode: always
+          display_conditions: []
+        title_mode: custom
+        title_text: Opschoonregels
+        title_entity: ''
+        show_entity_name: false
+        icon: mdi:chevron-down
+        title_icon: mdi:filter-cog-outline
+        title_icon_position: before
+        header_alignment: apart
+        icon_side: right
+        default_open: false
+        expand_direction: down
+        expand_style: push
+        close_on_outside_click: false
+        open_mode: manual
+        open_conditions: []
+        module_name: Opschoonregels
+        tap_action:
+          action: nothing
+        hold_action:
+          action: nothing
+        double_tap_action:
+          action: nothing
+        display_mode: always
+        display_conditions: []
+      vertical_alignment: stretch
+      horizontal_alignment: stretch
+    column_layout: 1-col
+    design:
+      margin_top: 8px
+      margin_bottom: 8px
+  - id: row-unifi-cleanup-46
+    columns:
+    - id: col-unifi-cleanup-47
+      modules:
+      - id: accordion-unifi-cleanup-45
+        type: accordion
+        modules:
+        - id: grid-layout-unifi-cleanup-43
+          type: grid_layout
+          modules:
+          - id: boolean-input-unifi-cleanup-41
+            type: boolean_input
+            entity: input_boolean.unifi_cleanup_protect_fixed_ip
+            toggle_style: switch
+            content_alignment: none
+            show_label: true
+            label: Clients met een vast IP overslaan
+            show_entity_name: false
+            show_state_text: true
+            on_text: Aan
+            off_text: Uit
+            font_size: 14
+            text_color: var(--primary-text-color)
+            on_color: var(--primary-color)
+            off_color: 'var(--disabled-color, #bdbdbd)'
+            module_name: Bescherm vast IP
+            tap_action:
+              action: nothing
+            hold_action:
+              action: nothing
+            double_tap_action:
+              action: nothing
+            display_mode: always
+            display_conditions: []
+          - id: boolean-input-unifi-cleanup-42
+            type: boolean_input
+            entity: input_boolean.unifi_cleanup_protect_alias
+            toggle_style: switch
+            content_alignment: none
+            show_label: true
+            label: Clients met een alias overslaan
+            show_entity_name: false
+            show_state_text: true
+            on_text: Aan
+            off_text: Uit
+            font_size: 14
+            text_color: var(--primary-text-color)
+            on_color: var(--primary-color)
+            off_color: 'var(--disabled-color, #bdbdbd)'
+            module_name: Bescherm alias
+            tap_action:
+              action: nothing
+            hold_action:
+              action: nothing
+            double_tap_action:
+              action: nothing
+            display_mode: always
+            display_conditions: []
+          column_mode: fixed
+          columns: 2
+          min_column_width: 140px
+          gap: 12
+          dense_packing: false
+          item_alignment: stretch
+          mobile_breakpoint: 600
+          mobile_columns: 1
+          item_spans: {}
+          module_name: Raster bescherming
+          tap_action:
+            action: nothing
+          hold_action:
+            action: nothing
+          double_tap_action:
+            action: nothing
+          display_mode: always
+          display_conditions: []
+        - id: markdown-unifi-cleanup-44
+          type: markdown
+          markdown_content: Clients met een **notitie** en **geblokkeerde** clients worden altijd overgeslagen, net als alles
+            wat in de laatste 24 uur gezien is. Beide schakelaars gaan na een herstart van Home Assistant weer **aan** (fail-safe).
+          enable_html: false
+          enable_tables: true
+          enable_code_highlighting: false
+          unified_template_mode: false
+          unified_template: ''
+          font_size: 12
+          module_name: Uitleg bescherming
+          tap_action:
+            action: nothing
+          hold_action:
+            action: nothing
+          double_tap_action:
+            action: nothing
+          display_mode: always
+          display_conditions: []
+        title_mode: custom
+        title_text: Niet opschonen (bescherming)
+        title_entity: ''
+        show_entity_name: false
+        icon: mdi:chevron-down
+        title_icon: mdi:shield-outline
+        title_icon_position: before
+        header_alignment: apart
+        icon_side: right
+        default_open: false
+        expand_direction: down
+        expand_style: push
+        close_on_outside_click: false
+        open_mode: manual
+        open_conditions: []
+        module_name: Niet opschonen (bescherming)
+        tap_action:
+          action: nothing
+        hold_action:
+          action: nothing
+        double_tap_action:
+          action: nothing
+        display_mode: always
+        display_conditions: []
+      vertical_alignment: stretch
+      horizontal_alignment: stretch
+    column_layout: 1-col
+    design:
+      margin_top: 8px
+      margin_bottom: 8px
+  - id: row-unifi-cleanup-55
+    columns:
+    - id: col-unifi-cleanup-56
+      modules:
+      - id: accordion-unifi-cleanup-54
+        type: accordion
+        modules:
+        - id: boolean-input-unifi-cleanup-48
+          type: boolean_input
+          entity: input_boolean.unifi_cleanup_schedule_enabled
+          toggle_style: switch
+          content_alignment: none
+          show_label: true
+          label: Automatisch opschonen
+          show_entity_name: false
+          show_state_text: true
+          on_text: Aan
+          off_text: Uit
+          font_size: 14
+          text_color: var(--primary-text-color)
+          on_color: var(--primary-color)
+          off_color: 'var(--disabled-color, #bdbdbd)'
+          module_name: Schakelaar schema
+          tap_action:
+            action: nothing
+          hold_action:
+            action: nothing
+          double_tap_action:
+            action: nothing
+          display_mode: always
+          display_conditions: []
+        - id: grid-layout-unifi-cleanup-51
+          type: grid_layout
+          modules:
+          - id: datetime-input-unifi-cleanup-49
+            type: datetime_input
+            entity: input_datetime.unifi_cleanup_run_time
+            display_mode_datetime: time
+            show_label: true
+            label: Uitvoeren om
+            font_size: 16
+            text_color: var(--primary-text-color)
+            focus_color: var(--primary-color)
+            module_name: Tijdstip
+            tap_action:
+              action: nothing
+            hold_action:
+              action: nothing
+            double_tap_action:
+              action: nothing
+            display_mode: always
+            display_conditions: []
+          - id: select-input-unifi-cleanup-50
+            type: select_input
+            entity: input_select.unifi_cleanup_run_days
+            select_style: dropdown
+            show_label: true
+            label: Uitvoeren op
+            font_size: 14
+            text_color: var(--primary-text-color)
+            active_color: var(--primary-color)
+            module_name: Dagen
+            tap_action:
+              action: nothing
+            hold_action:
+              action: nothing
+            double_tap_action:
+              action: nothing
+            display_mode: always
+            display_conditions: []
+          column_mode: fixed
+          columns: 2
+          min_column_width: 140px
+          gap: 12
+          dense_packing: false
+          item_alignment: stretch
+          mobile_breakpoint: 600
+          mobile_columns: 1
+          item_spans: {}
+          module_name: Raster schema
+          tap_action:
+            action: nothing
+          hold_action:
+            action: nothing
+          double_tap_action:
+            action: nothing
+          display_mode: always
+          display_conditions: []
+        - id: info-unifi-cleanup-53
+          type: info
+          info_entities:
+          - id: info-item-unifi-cleanup-52
+            entity: sensor.unifi_cleanup_next_run
+            name: Volgende run
+            icon: mdi:calendar-arrow-right
+            show_icon: true
+            show_name: true
+            show_state: true
+            show_units: true
+            text_size: 20
+            name_size: 12
+            icon_size: 26
+            text_bold: true
+            text_italic: false
+            text_uppercase: false
+            text_strikethrough: false
+            name_bold: false
+            name_italic: false
+            name_uppercase: false
+            name_strikethrough: false
+            icon_color: var(--primary-color)
+            name_color: var(--secondary-text-color)
+            text_color: var(--primary-text-color)
+            state_color: var(--primary-text-color)
+            click_action: more-info
+            navigation_path: ''
+            url: ''
+            service: ''
+            service_data: {}
+            unified_template_mode: false
+            unified_template: ''
+            ignore_entity_state_config: false
+            icon_position: top
+            icon_alignment: center
+            name_alignment: center
+            state_alignment: center
+            overall_alignment: center
+            icon_gap: 6
+            name_value_layout: vertical
+            name_value_order: value-first
+            name_value_gap: 2
+            content_distribution: normal
+          columns: 1
+          gap: 12
+          allow_wrap: true
+          module_name: Volgende run
+          tap_action:
+            action: nothing
+          hold_action:
+            action: nothing
+          double_tap_action:
+            action: nothing
+          display_mode: always
+          display_conditions: []
+        title_mode: custom
+        title_text: Schema
+        title_entity: ''
+        show_entity_name: false
+        icon: mdi:chevron-down
+        title_icon: mdi:calendar-clock
+        title_icon_position: before
+        header_alignment: apart
+        icon_side: right
+        default_open: false
+        expand_direction: down
+        expand_style: push
+        close_on_outside_click: false
+        open_mode: manual
+        open_conditions: []
+        module_name: Schema
+        tap_action:
+          action: nothing
+        hold_action:
+          action: nothing
+        double_tap_action:
+          action: nothing
+        display_mode: always
+        display_conditions: []
+      vertical_alignment: stretch
+      horizontal_alignment: stretch
+    column_layout: 1-col
+    design:
+      margin_top: 8px
+      margin_bottom: 8px
+  - id: row-unifi-cleanup-59
+    columns:
+    - id: col-unifi-cleanup-60
+      modules:
+      - id: accordion-unifi-cleanup-58
+        type: accordion
+        modules:
+        - id: markdown-unifi-cleanup-57
+          type: markdown
+          markdown_content: |
+            {%- set l = 'sensor.unifi_cleanup_candidate_list' %}
+            {%- set rows = state_attr(l, 'clients') or [] %}
+            {%- macro dur(s) -%}
+            {%- if s is none -%}–
+            {%- elif s < 60 -%}{{ s }} s
+            {%- elif s < 3600 -%}{{ (s / 60) | round(0) | int }} min
+            {%- elif s < 86400 -%}{{ ((s / 3600) | round(1) | string) | replace('.', ',') }} u
+            {%- else -%}{{ ((s / 86400) | round(1) | string) | replace('.', ',') }} d
+            {%- endif -%}
+            {%- endmacro %}
+            {%- if states(l) in ['unknown', 'unavailable'] %}
+            _Nog geen scangegevens. Controleer de sectie Verbinding._
+            {%- elif rows | count == 0 %}
+            **Er voldoen nu geen apparaten aan de regels.**
+            {%- else %}
+            {%- set n = state_attr(l, 'total_matches') | int(0) %}
+            {%- set r_n = state_attr(l, 'will_be_removed') | int(0) %}
+            **{{ n }} {{ 'apparaat voldoet' if n == 1 else 'apparaten voldoen' }} aan een regel** · **{{ r_n }}** {{ 'wordt' if r_n == 1 else 'worden' }} vergeten bij de volgende run{% if state_attr(l, 'truncated') %} · de eerste {{ rows | count }} worden getoond{% endif %}
+
+            🗑 = wordt vergeten met de huidige schakelaars. Wil je een apparaat houden, geef het dan een **alias** in UniFi (met "Clients met een alias overslaan" aan).
+
+            | | Apparaat | MAC | IP | Laatst gezien | Gezien gedurende | Laatste verbinding | Regel |
+            |:-:|---|---|---|---|---|---|---|
+            {%- for r in rows %}
+            | {{ '🗑' if r.remove else '–' }} | {{ r.host if r.host else ('_' ~ r.vendor ~ '_' if r.vendor else '_onbekend_') }} | `{{ r.mac }}`{{ ' ⓡ' if r.random else '' }} | {{ r.ip if r.ip else '–' }} | {{ r.last | timestamp_custom('%d-%m %H:%M') }} | {{ dur(r.window) }} | {{ '🔌' if r.wired else '📶' }} {{ r.via if r.via else '–' }}{{ ' poort ' ~ r.port if r.wired and r.port else '' }}{{ ' · ' ~ r.band if r.band else '' }}{{ ' · ' ~ r.net if r.net else '' }} | {{ r.rule }} |
+            {%- endfor %}
+
+            ⓡ = willekeurig (privé) MAC-adres, meestal een telefoon, tablet of laptop. Apparaten zonder ⓡ gebruiken hun echte hardware-MAC en zijn meestal degene die een alias verdienen. _Cursief_ = geen hostnaam, fabrikant getoond. Laatste verbinding = 📶 access point · band · netwerk, of 🔌 switch en poort · netwerk.
+            {%- endif %}
+          enable_html: false
+          enable_tables: true
+          enable_code_highlighting: false
+          unified_template_mode: false
+          unified_template: ''
+          font_size: 13
+          module_name: Apparatenlijst
+          tap_action:
+            action: nothing
+          hold_action:
+            action: nothing
+          double_tap_action:
+            action: nothing
+          display_mode: always
+          display_conditions: []
+        title_mode: custom
+        title_text: Apparaten die aan de regels voldoen
+        title_entity: ''
+        show_entity_name: false
+        icon: mdi:chevron-down
+        title_icon: mdi:format-list-bulleted
+        title_icon_position: before
+        header_alignment: apart
+        icon_side: right
+        default_open: false
+        expand_direction: down
+        expand_style: push
+        close_on_outside_click: false
+        open_mode: manual
+        open_conditions: []
+        module_name: Apparaten die aan de regels voldoen
+        tap_action:
+          action: nothing
+        hold_action:
+          action: nothing
+        double_tap_action:
+          action: nothing
+        display_mode: always
+        display_conditions: []
+      vertical_alignment: stretch
+      horizontal_alignment: stretch
+    column_layout: 1-col
+    design:
+      margin_top: 8px
+      margin_bottom: 8px
+  - id: row-unifi-cleanup-63
+    columns:
+    - id: col-unifi-cleanup-64
+      modules:
+      - id: accordion-unifi-cleanup-62
+        type: accordion
+        modules:
+        - id: native-card-unifi-cleanup-61
+          type: native_card
+          name: Geschiedenisgrafiek
+          card_type: hui-history-graph-card
+          card_config:
+            type: history-graph
+            hours_to_show: 168
+            entities:
+            - entity: sensor.unifi_cleanup_total_clients
+              name: Clients
+            - entity: sensor.unifi_cleanup_candidates
+              name: Klaar voor verwijderen
+            - entity: sensor.unifi_cleanup_seen_rule_matches
+              name: Niet gezien (dagen)
+            - entity: sensor.unifi_cleanup_connected_rule_matches
+              name: Blips (seconden)
+          module_name: Geschiedenisgrafiek
+          display_mode: always
+          display_conditions: []
+        title_mode: custom
+        title_text: Geschiedenis (7 dagen)
+        title_entity: ''
+        show_entity_name: false
+        icon: mdi:chevron-down
+        title_icon: mdi:chart-line
+        title_icon_position: before
+        header_alignment: apart
+        icon_side: right
+        default_open: false
+        expand_direction: down
+        expand_style: push
+        close_on_outside_click: false
+        open_mode: manual
+        open_conditions: []
+        module_name: Geschiedenis (7 dagen)
+        tap_action:
+          action: nothing
+        hold_action:
+          action: nothing
+        double_tap_action:
+          action: nothing
+        display_mode: always
+        display_conditions: []
+      vertical_alignment: stretch
+      horizontal_alignment: stretch
+    column_layout: 1-col
+    design:
+      margin_top: 8px
+      margin_bottom: 8px
+  - id: row-unifi-cleanup-68
+    columns:
+    - id: col-unifi-cleanup-69
+      modules:
+      - id: accordion-unifi-cleanup-67
+        type: accordion
+        modules:
+        - id: text-input-unifi-cleanup-65
+          type: text_input
+          entity: input_text.unifi_cleanup_setting_ip_address
+          placeholder: bijv. 192.168.1.1
+          input_appearance: outlined
+          show_clear_button: true
+          show_character_count: false
+          show_label: true
+          label: UniFi IP-adres
+          font_size: 16
+          text_color: var(--primary-text-color)
+          focus_color: var(--primary-color)
+          module_name: IP-adres
+          tap_action:
+            action: nothing
+          hold_action:
+            action: nothing
+          double_tap_action:
+            action: nothing
+          display_mode: always
+          display_conditions: []
+        - id: markdown-unifi-cleanup-66
+          type: markdown
+          markdown_content: |
+            Vul het adres van de UDM in, zoals `192.168.1.1` (voeg `:poort` toe als dat nodig is). De API-sleutel staat in `secrets.yaml` als `unifi_api_key`.
+
+            {%- set api = state_attr('sensor.unifi_cleanup_candidates', 'api_status') %}
+
+            **API-status:** {{ api if api else 'nog geen scan' }}{% if api and api | string != '200' %}
+            _401/403 = API-sleutel geweigerd · "geen UniFi IP-adres ingevuld" = vul het veld hierboven in · "geen antwoord" = adres niet bereikbaar_{% endif %}
+          enable_html: false
+          enable_tables: true
+          enable_code_highlighting: false
+          unified_template_mode: false
+          unified_template: ''
+          font_size: 12
+          module_name: Uitleg verbinding
+          tap_action:
+            action: nothing
+          hold_action:
+            action: nothing
+          double_tap_action:
+            action: nothing
+          display_mode: always
+          display_conditions: []
+        title_mode: custom
+        title_text: Verbinding
+        title_entity: ''
+        show_entity_name: false
+        icon: mdi:chevron-down
+        title_icon: mdi:lan
+        title_icon_position: before
+        header_alignment: apart
+        icon_side: right
+        default_open: false
+        expand_direction: down
+        expand_style: push
+        close_on_outside_click: false
+        open_mode: manual
+        open_conditions: []
+        module_name: Verbinding
+        tap_action:
+          action: nothing
+        hold_action:
+          action: nothing
+        double_tap_action:
+          action: nothing
+        display_mode: always
+        display_conditions: []
+      vertical_alignment: stretch
+      horizontal_alignment: stretch
+    column_layout: 1-col
+    design:
+      margin_top: 8px
+      margin_bottom: 8px
