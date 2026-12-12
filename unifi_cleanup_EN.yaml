@@ -1,0 +1,592 @@
+# =============================================================================
+#  UniFi client cleanup — Home Assistant package
+# -----------------------------------------------------------------------------
+#  Forgets junk clients (random / short-lived MACs) from the UniFi Network app,
+#  using two rules you can switch on/off and tune from HA:
+#
+#   Rule 1 "Not seen for"        last seen more than N days ago
+#                                (stale clients that never came back)
+#   Rule 2 "Connected less than" first-seen → last-seen window shorter than
+#                                N seconds (a short blip). UniFi's client
+#                                history has no connection-time field, so
+#                                this is the closest available measure.
+#
+#  A client is forgotten when it matches ANY rule that is switched ON.
+#  Skipped (never forgotten):
+#    - clients with a fixed IP      while "Do not clean: fixed IP" is ON
+#    - clients with an alias (name) while "Do not clean: alias" is ON
+#    - clients with a note, and blocked clients (always)
+#    - clients seen within the last `min_offline_hours` (default 24), so
+#      nothing that is connected or was around today gets removed
+#  Both "Do not clean" switches come back ON after every HA restart
+#  (fail-safe). Remove their `initial: true` line if you want HA to
+#  remember OFF instead.
+#
+#  Setup:
+#   1. UniFi Network → Settings → Control Plane → Integrations → create an
+#      API key.
+#   2. secrets.yaml:   unifi_api_key: "<the key>"
+#   3. configuration.yaml (once):
+#        homeassistant:
+#          packages: !include_dir_named packages
+#   4. Save this file as /config/packages/unifi_cleanup.yaml and restart HA.
+#   5. Fill in "UniFi IP-address" (e.g. 192.168.1.1, or 192.168.1.1:443),
+#      set the two thresholds, check the three count sensors, then switch on
+#      the rule(s) you want.
+#
+#  Sensors:
+#    sensor.unifi_cleanup_candidates            would be forgotten next run
+#    sensor.unifi_cleanup_seen_rule_matches     clients not seen for > X days
+#    sensor.unifi_cleanup_connected_rule_matches clients connected < X seconds
+#    sensor.unifi_cleanup_last_run              time + count of last cleanup
+#    sensor.unifi_cleanup_total_clients         all clients UniFi knows
+#    sensor.unifi_cleanup_candidate_list        details of every rule match (hostname,
+#                                               vendor, IP, last AP/switch + port,
+#                                               Wi-Fi band, network, rule)
+#    sensor.unifi_cleanup_next_run              next scheduled run
+#  The two rule sensors count matches even while that rule is switched off,
+#  so you can preview a rule before enabling it.
+#
+#  Schedule: "UniFi cleanup: run time" + "UniFi cleanup: run on" (days).
+#  The automation only fires when it is enabled AND at least one rule is on.
+#  script.unifi_cleanup_run      = run the cleanup now (respects the rules)
+#  script.unifi_cleanup_refresh  = rescan now (updates the sensors only)
+#
+#  The UniFi site is "default" (change `site` in the script if yours differs).
+# =============================================================================
+
+input_text:
+  unifi_cleanup_setting_ip_address:
+    name: "UniFi IP-address"
+    icon: mdi:ip-network
+    min: 0
+    max: 100
+
+input_boolean:
+  # entity ID kept from the first version; this is the "not seen for" rule
+  unifi_cleanup_seen_rule:
+    name: "UniFi cleanup: 'not seen for' rule"
+    icon: mdi:calendar-remove
+  unifi_cleanup_connected_rule:
+    name: "UniFi cleanup: 'connected less than' rule"
+    icon: mdi:lan-disconnect
+  unifi_cleanup_protect_fixed_ip:
+    name: "UniFi cleanup: do not clean clients with a fixed IP"
+    icon: mdi:ip-outline
+    initial: true
+  unifi_cleanup_protect_alias:
+    name: "UniFi cleanup: do not clean clients with an alias"
+    icon: mdi:label-outline
+    initial: true
+
+input_number:
+  # entity ID kept from the first version; value = "not seen for more than N days"
+  unifi_cleanup_seen_less_than:
+    name: "UniFi cleanup: not seen for more than (days)"
+    icon: mdi:calendar-remove
+    min: 1
+    max: 1095
+    step: 1
+    unit_of_measurement: d
+    mode: box
+  unifi_cleanup_connected_less_than:
+    name: "UniFi cleanup: connected less than (seconds)"
+    icon: mdi:timer-cog-outline
+    min: 1
+    max: 3600
+    step: 1
+    unit_of_measurement: s
+    mode: box
+
+input_datetime:
+  unifi_cleanup_run_time:
+    name: "UniFi cleanup: run time"
+    icon: mdi:clock-outline
+    has_date: false
+    has_time: true
+
+input_select:
+  unifi_cleanup_run_days:
+    name: "UniFi cleanup: run on"
+    icon: mdi:calendar-week
+    options:
+      - Every day
+      - Weekdays (Mon-Fri)
+      - Weekend (Sat-Sun)
+      - Monday
+      - Tuesday
+      - Wednesday
+      - Thursday
+      - Friday
+      - Saturday
+      - Sunday
+
+rest_command:
+  # All clients UniFi knows about, with first_seen / last_seen / hostname / last_ip.
+  # `host` and `site` are passed in by the script below.
+  unifi_cleanup_list_clients:
+    url: "https://{{ host }}/proxy/network/api/s/{{ site }}/stat/alluser"
+    method: post
+    headers:
+      X-API-KEY: !secret unifi_api_key
+      Accept: application/json
+    content_type: "application/json"
+    payload: '{"type":"all","conn":"all","within":{{ within | default(8760) | int }}}'
+    verify_ssl: false
+    timeout: 60
+
+  # Forget a list of MACs (same call the UI's "Forget" uses)
+  unifi_cleanup_forget_clients:
+    url: "https://{{ host }}/proxy/network/api/s/{{ site }}/cmd/stamgr"
+    method: post
+    headers:
+      X-API-KEY: !secret unifi_api_key
+      Accept: application/json
+    content_type: "application/json"
+    payload: '{"cmd":"forget-sta","macs":{{ macs | to_json }}}'
+    verify_ssl: false
+    timeout: 60
+
+script:
+  # Single source of truth for the filter. Returns a response so both the
+  # sensor (preview) and the automation (cleanup) use exactly the same logic.
+  unifi_cleanup_find_candidates:
+    alias: "UniFi cleanup: find candidates"
+    icon: mdi:magnify-scan
+    mode: parallel
+    max: 5
+    variables:
+      site: default             # UniFi site name
+      min_offline_hours: 24     # never touch clients seen more recently than this
+      history_hours: 87600      # how far back UniFi should list clients (10 years)
+      list_limit: 50            # max rows in sensor.unifi_cleanup_candidate_list
+                                # (HA won't record attributes over 16 KB; ~50 rows fits)
+      # Address from the input_text; "https://" and trailing "/" are stripped
+      host: >-
+        {% set h = states('input_text.unifi_cleanup_setting_ip_address') | trim %}
+        {{ '' if h in ['', 'unknown', 'unavailable']
+           else h | regex_replace('^https?://', '') | regex_replace('/+$', '') }}
+    sequence:
+      - if:
+          - condition: template
+            value_template: "{{ host | length == 0 }}"
+        then:
+          - variables:
+              result:
+                ok: false
+                status: "no UniFi IP-address set"
+                macs: []
+          - stop: "UniFi IP-address is empty"
+            response_variable: result
+
+      - action: rest_command.unifi_cleanup_list_clients
+        data:
+          host: "{{ host }}"
+          site: "{{ site }}"
+          within: "{{ history_hours }}"
+        response_variable: resp
+        continue_on_error: true
+
+      - if:
+          - condition: template
+            value_template: >-
+              {{ resp is not defined
+                 or resp.status != 200
+                 or resp.content is not mapping
+                 or resp.content.data is not defined }}
+        then:
+          - variables:
+              result:
+                ok: false
+                status: "{{ resp.status if resp is defined else 'no response from ' ~ host }}"
+                macs: []
+          - stop: "UniFi client list request failed"
+            response_variable: result
+
+      - variables:
+          result: >-
+            {% set now_ts = as_timestamp(now()) | int %}
+            {% set seen_on = is_state('input_boolean.unifi_cleanup_seen_rule', 'on') %}
+            {% set conn_on = is_state('input_boolean.unifi_cleanup_connected_rule', 'on') %}
+            {% set seen_max = (states('input_number.unifi_cleanup_seen_less_than') | float(0)) * 86400 %}
+            {% set conn_max = states('input_number.unifi_cleanup_connected_less_than') | float(0) %}
+            {% set offline_s = (min_offline_hours | float(24)) * 3600 %}
+            {% set protect_fixed = is_state('input_boolean.unifi_cleanup_protect_fixed_ip', 'on') %}
+            {% set protect_alias = is_state('input_boolean.unifi_cleanup_protect_alias', 'on') %}
+            {% set ns = namespace(total=0, protected=0, recent=0, no_first_seen=0,
+                                  fixed_ip=0, alias=0, seen_macs=[], conn_macs=[], macs=[], rows=[]) %}
+            {% for c in resp.content.data %}
+              {% set ns.total = ns.total + 1 %}
+              {% set last = c.last_seen | default(0) | int(0) %}
+              {% set has_first = c.first_seen is defined %}
+              {% set first = c.first_seen | default(last) | int(0) %}
+              {% set has_alias = c.name | default('') | string | trim | length > 0 %}
+              {% set has_fixed_ip = c.use_fixedip | default(false) | bool(false) %}
+              {% if has_alias %}{% set ns.alias = ns.alias + 1 %}{% endif %}
+              {% if has_fixed_ip %}{% set ns.fixed_ip = ns.fixed_ip + 1 %}{% endif %}
+              {% set is_protected = (protect_alias and has_alias)
+                   or (protect_fixed and has_fixed_ip)
+                   or (c.noted | default(false) | bool(false))
+                   or (c.blocked | default(false) | bool(false)) %}
+              {% if is_protected %}
+                {% set ns.protected = ns.protected + 1 %}
+              {% elif last == 0 or (now_ts - last) < offline_s %}
+                {% set ns.recent = ns.recent + 1 %}
+              {% else %}
+                {% set window = last - first %}
+                {% set seen_hit = (now_ts - last) > seen_max %}
+                {% set conn_hit = has_first and window < conn_max %}
+                {% if not has_first %}{% set ns.no_first_seen = ns.no_first_seen + 1 %}{% endif %}
+                {% if seen_hit %}{% set ns.seen_macs = ns.seen_macs + [c.mac] %}{% endif %}
+                {% if conn_hit %}{% set ns.conn_macs = ns.conn_macs + [c.mac] %}{% endif %}
+                {% set will_remove = (seen_on and seen_hit) or (conn_on and conn_hit) %}
+                {% if will_remove %}
+                  {% set ns.macs = ns.macs + [c.mac] %}
+                {% endif %}
+                {% if seen_hit or conn_hit %}
+                  {% set mac = c.mac | default('') | string | lower %}
+                  {% set ns.rows = ns.rows + [{
+                    'mac': mac,
+                    'host': ((c.name if has_alias else c.hostname | default('')) or '') | string,
+                    'vendor': (c.oui | default('') or '') | string,
+                    'ip': (c.last_ip | default(c.ip | default('')) or '') | string,
+                    'via': (c.last_uplink_name | default('') or '') | string,
+                    'port': (c.last_uplink_remote_port | default('') | string)
+                            if c.is_wired | default(false) | bool(false) else '',
+                    'band': {'ng': '2.4 GHz', 'na': '5 GHz', '6e': '6 GHz'}.get(c.last_radio | default('') | string, '')
+                            if not (c.is_wired | default(false) | bool(false)) else '',
+                    'net': (c.last_connection_network_name | default('') or '') | string,
+                    'wired': c.is_wired | default(false) | bool(false),
+                    'random': mac[1:2] in ['2', '6', 'a', 'e'],
+                    'last': last,
+                    'window': window,
+                    'rule': 'Both' if seen_hit and conn_hit else ('Not seen' if seen_hit else 'Seconds'),
+                    'remove': will_remove
+                  }] %}
+                {% endif %}
+              {% endif %}
+            {% endfor %}
+            {% set rows_sorted = ns.rows | sort(attribute='last', reverse=true)
+                                         | sort(attribute='remove', reverse=true) %}
+            {{ {
+              'ok': true,
+              'status': 200,
+              'host': host,
+              'site': site,
+              'total_clients': ns.total,
+              'protected_clients': ns.protected,
+              'recently_seen_clients': ns.recent,
+              'clients_with_fixed_ip': ns.fixed_ip,
+              'clients_with_alias': ns.alias,
+              'clients_without_first_seen': ns.no_first_seen,
+              'seen_rule_matches': ns.seen_macs | count,
+              'connected_rule_matches': ns.conn_macs | count,
+              'seen_rule_preview': ns.seen_macs[:25],
+              'connected_rule_preview': ns.conn_macs[:25],
+              'seen_rule_enabled': seen_on,
+              'connected_rule_enabled': conn_on,
+              'protect_fixed_ip': protect_fixed,
+              'protect_alias': protect_alias,
+              'candidate_list': rows_sorted[:(list_limit | int(50))],
+              'candidate_list_total': ns.rows | count,
+              'candidate_list_removed': ns.macs | count,
+              'macs': ns.macs
+            } }}
+      - stop: "Scan finished"
+        response_variable: result
+
+  # The actual cleanup. Used by the schedule and by the dashboard "Run now"
+  # button. Only forgets clients matching rules that are switched ON.
+  unifi_cleanup_run:
+    alias: "UniFi cleanup: run now"
+    icon: mdi:broom
+    mode: single
+    fields:
+      source:
+        description: "Who started the run: manual or schedule"
+        example: manual
+    sequence:
+      - action: script.unifi_cleanup_find_candidates
+        response_variable: scan
+
+      - if:
+          - condition: template
+            value_template: "{{ not (scan.ok | default(false)) }}"
+        then:
+          - event: unifi_cleanup_done
+            event_data:
+              triggered_by: "{{ source | default('manual') }}"
+              removed: 0
+              result: "error: {{ scan.status | default('unknown') }}"
+              controller: "{{ scan.host | default('') }}"
+          - stop: "Scan failed"
+
+      - if:
+          - condition: template
+            value_template: "{{ scan.macs | default([]) | count == 0 }}"
+        then:
+          - event: unifi_cleanup_done
+            event_data:
+              triggered_by: "{{ source | default('manual') }}"
+              removed: 0
+              result: >-
+                {{ 'nothing to clean' if scan.seen_rule_enabled or scan.connected_rule_enabled
+                   else 'no rule switched on' }}
+              controller: "{{ scan.host }}"
+              seen_rule_enabled: "{{ scan.seen_rule_enabled }}"
+              connected_rule_enabled: "{{ scan.connected_rule_enabled }}"
+              not_seen_for_days: "{{ states('input_number.unifi_cleanup_seen_less_than') }}"
+              connected_less_than_s: "{{ states('input_number.unifi_cleanup_connected_less_than') }}"
+              protect_fixed_ip: "{{ scan.protect_fixed_ip }}"
+              protect_alias: "{{ scan.protect_alias }}"
+          - stop: "Nothing to clean"
+
+      - repeat:
+          for_each: "{{ scan.macs | batch(100) | list }}"
+          sequence:
+            - action: rest_command.unifi_cleanup_forget_clients
+              data:
+                host: "{{ scan.host }}"
+                site: "{{ scan.site }}"
+                macs: "{{ repeat.item }}"
+              response_variable: forget
+            - if:
+                - condition: template
+                  value_template: "{{ forget.status != 200 }}"
+              then:
+                - action: system_log.write
+                  data:
+                    level: error
+                    logger: unifi_cleanup
+                    message: "forget-sta on {{ scan.host }} failed (HTTP {{ forget.status }}): {{ forget.content }}"
+                - event: unifi_cleanup_done
+                  event_data:
+                    triggered_by: "{{ source | default('manual') }}"
+                    removed: 0
+                    result: "error: forget failed (HTTP {{ forget.status }})"
+                    controller: "{{ scan.host }}"
+                - stop: "UniFi rejected the forget request"
+                  error: true
+
+      - event: unifi_cleanup_done
+        event_data:
+          triggered_by: "{{ source | default('manual') }}"
+          removed: "{{ scan.macs | count }}"
+          result: "ok"
+          controller: "{{ scan.host }}"
+          seen_rule_enabled: "{{ scan.seen_rule_enabled }}"
+          connected_rule_enabled: "{{ scan.connected_rule_enabled }}"
+          not_seen_for_days: "{{ states('input_number.unifi_cleanup_seen_less_than') }}"
+          connected_less_than_s: "{{ states('input_number.unifi_cleanup_connected_less_than') }}"
+          protect_fixed_ip: "{{ scan.protect_fixed_ip }}"
+          protect_alias: "{{ scan.protect_alias }}"
+
+      - event: unifi_cleanup_refresh
+
+  # Rescan only (updates the sensors, forgets nothing)
+  unifi_cleanup_refresh:
+    alias: "UniFi cleanup: rescan"
+    icon: mdi:refresh
+    mode: single
+    sequence:
+      - event: unifi_cleanup_refresh
+
+template:
+  # Preview: how many clients the next cleanup run would forget.
+  - triggers:
+      - trigger: time_pattern
+        minutes: 5            # hourly, at :05
+      - trigger: homeassistant
+        event: start
+      - trigger: state
+        entity_id:
+          - input_text.unifi_cleanup_setting_ip_address
+          - input_boolean.unifi_cleanup_seen_rule
+          - input_boolean.unifi_cleanup_connected_rule
+          - input_boolean.unifi_cleanup_protect_fixed_ip
+          - input_boolean.unifi_cleanup_protect_alias
+          - input_number.unifi_cleanup_seen_less_than
+          - input_number.unifi_cleanup_connected_less_than
+      - trigger: event
+        event_type: unifi_cleanup_refresh
+    conditions:
+      # At startup the helpers appear before the scripts are loaded; wait for them
+      - condition: template
+        value_template: "{{ has_value('script.unifi_cleanup_find_candidates') }}"
+    actions:
+      - action: script.unifi_cleanup_find_candidates
+        response_variable: scan
+        continue_on_error: true
+      - variables:
+          s: "{{ scan if scan is defined and scan is mapping else {'ok': false, 'macs': []} }}"
+    sensor:
+      - name: "UniFi cleanup candidates"
+        unique_id: unifi_cleanup_candidates
+        icon: mdi:broom
+        unit_of_measurement: clients
+        state_class: measurement
+        # No availability template on purpose: an unavailable entity loses its
+        # attributes, and api_status must stay visible when the scan fails.
+        state: "{{ (s.macs | default([]) | count) if s.ok | default(false) else none }}"
+        attributes:
+          seen_rule_enabled: "{{ s.seen_rule_enabled | default(false) }}"
+          connected_rule_enabled: "{{ s.connected_rule_enabled | default(false) }}"
+          protect_fixed_ip: "{{ s.protect_fixed_ip | default(true) }}"
+          protect_alias: "{{ s.protect_alias | default(true) }}"
+          total_clients: "{{ s.total_clients | default(0) }}"
+          protected_clients: "{{ s.protected_clients | default(0) }}"
+          clients_with_fixed_ip: "{{ s.clients_with_fixed_ip | default(0) }}"
+          clients_with_alias: "{{ s.clients_with_alias | default(0) }}"
+          recently_seen_clients: "{{ s.recently_seen_clients | default(0) }}"
+          clients_without_first_seen: "{{ s.clients_without_first_seen | default(0) }}"
+          preview_macs: "{{ (s.macs | default([]))[:25] }}"
+          controller: "{{ s.host | default(states('input_text.unifi_cleanup_setting_ip_address')) }}"
+          api_status: "{{ s.status | default('unknown') }}"
+          last_scan: "{{ now().isoformat() }}"
+
+      # All clients UniFi currently knows (for the dashboard and history)
+      - name: "UniFi cleanup total clients"
+        unique_id: unifi_cleanup_total_clients
+        icon: mdi:devices
+        unit_of_measurement: clients
+        state_class: measurement
+        availability: "{{ s.ok | default(false) }}"
+        state: "{{ s.total_clients | default(0) }}"
+        attributes:
+          protected_clients: "{{ s.protected_clients | default(0) }}"
+          recently_seen_clients: "{{ s.recently_seen_clients | default(0) }}"
+          clients_with_fixed_ip: "{{ s.clients_with_fixed_ip | default(0) }}"
+          clients_with_alias: "{{ s.clients_with_alias | default(0) }}"
+          last_scan: "{{ now().isoformat() }}"
+
+      # Clients not seen for more than X days (counted even if the rule is off)
+      - name: "UniFi cleanup seen rule matches"
+        unique_id: unifi_cleanup_seen_rule_matches
+        icon: mdi:calendar-clock
+        unit_of_measurement: clients
+        state_class: measurement
+        availability: "{{ s.ok | default(false) }}"
+        state: "{{ s.seen_rule_matches | default(0) }}"
+        attributes:
+          threshold_days: "{{ states('input_number.unifi_cleanup_seen_less_than') | float(0) }}"
+          rule_enabled: "{{ s.seen_rule_enabled | default(false) }}"
+          preview_macs: "{{ s.seen_rule_preview | default([]) }}"
+          last_scan: "{{ now().isoformat() }}"
+
+      # Clients whose first-seen → last-seen window is under X seconds (counted even if the rule is off)
+      - name: "UniFi cleanup connected rule matches"
+        unique_id: unifi_cleanup_connected_rule_matches
+        icon: mdi:timer-cog-outline
+        unit_of_measurement: clients
+        state_class: measurement
+        availability: "{{ s.ok | default(false) }}"
+        state: "{{ s.connected_rule_matches | default(0) }}"
+        attributes:
+          threshold_seconds: "{{ states('input_number.unifi_cleanup_connected_less_than') | float(0) }}"
+          rule_enabled: "{{ s.connected_rule_enabled | default(false) }}"
+          preview_macs: "{{ s.connected_rule_preview | default([]) }}"
+          last_scan: "{{ now().isoformat() }}"
+
+      # Every client matching a rule, with details (for the dashboard table).
+      # Sorted: "will be removed" first, then most recently seen.
+      # Tip: exclude this entity from the recorder; the list is only useful live.
+      - name: "UniFi cleanup candidate list"
+        unique_id: unifi_cleanup_candidate_list
+        icon: mdi:format-list-bulleted
+        unit_of_measurement: clients
+        availability: "{{ s.ok | default(false) }}"
+        state: "{{ s.candidate_list_total | default(0) }}"
+        attributes:
+          total_matches: "{{ s.candidate_list_total | default(0) }}"
+          will_be_removed: "{{ s.candidate_list_removed | default(0) }}"
+          shown: "{{ s.candidate_list | default([]) | count }}"
+          truncated: "{{ (s.candidate_list_total | default(0)) > (s.candidate_list | default([]) | count) }}"
+          clients: "{{ s.candidate_list | default([]) }}"
+          last_scan: "{{ now().isoformat() }}"
+
+  # Result of the last cleanup run.
+  - triggers:
+      - trigger: event
+        event_type: unifi_cleanup_done
+    sensor:
+      - name: "UniFi cleanup last run"
+        unique_id: unifi_cleanup_last_run
+        icon: mdi:broom
+        device_class: timestamp
+        state: "{{ now().isoformat() }}"
+        attributes:
+          removed: "{{ trigger.event.data.removed | default(0) | int(0) }}"
+          result: "{{ trigger.event.data.result | default('ok') }}"
+          triggered_by: "{{ trigger.event.data.triggered_by | default('manual') }}"
+          controller: "{{ trigger.event.data.controller | default('') }}"
+          seen_rule_enabled: "{{ trigger.event.data.seen_rule_enabled | default('') }}"
+          connected_rule_enabled: "{{ trigger.event.data.connected_rule_enabled | default('') }}"
+          not_seen_for_days: "{{ trigger.event.data.not_seen_for_days | default('') }}"
+          connected_less_than_s: "{{ trigger.event.data.connected_less_than_s | default('') }}"
+          protect_fixed_ip: "{{ trigger.event.data.protect_fixed_ip | default('') }}"
+          protect_alias: "{{ trigger.event.data.protect_alias | default('') }}"
+
+  # Next scheduled run (unavailable while the automation is off or no rule is on)
+  - sensor:
+      - name: "UniFi cleanup next run"
+        unique_id: unifi_cleanup_next_run
+        icon: mdi:calendar-clock
+        device_class: timestamp
+        availability: >-
+          {{ is_state('automation.unifi_cleanup_forget_junk_clients', 'on')
+             and (is_state('input_boolean.unifi_cleanup_seen_rule', 'on')
+                  or is_state('input_boolean.unifi_cleanup_connected_rule', 'on'))
+             and states('input_datetime.unifi_cleanup_run_time') not in ['unknown', 'unavailable', ''] }}
+        state: >-
+          {% set day_map = {
+               'Every day': [1, 2, 3, 4, 5, 6, 7],
+               'Weekdays (Mon-Fri)': [1, 2, 3, 4, 5],
+               'Weekend (Sat-Sun)': [6, 7],
+               'Monday': [1], 'Tuesday': [2], 'Wednesday': [3], 'Thursday': [4],
+               'Friday': [5], 'Saturday': [6], 'Sunday': [7] } %}
+          {% set days = day_map.get(states('input_select.unifi_cleanup_run_days'), [1, 2, 3, 4, 5, 6, 7]) %}
+          {% set t = states('input_datetime.unifi_cleanup_run_time') %}
+          {% set ns = namespace(next=none) %}
+          {% for i in range(0, 8) %}
+            {% set candidate = today_at(t) + timedelta(days=i) %}
+            {% if ns.next is none and candidate > now() and candidate.isoweekday() in days %}
+              {% set ns.next = candidate %}
+            {% endif %}
+          {% endfor %}
+          {{ ns.next.isoformat() if ns.next is not none else none }}
+        attributes:
+          run_time: "{{ states('input_datetime.unifi_cleanup_run_time') }}"
+          run_on: "{{ states('input_select.unifi_cleanup_run_days') }}"
+
+automation:
+  - id: unifi_cleanup_forget_clients
+    alias: "UniFi cleanup: forget junk clients"
+    description: >-
+      Forgets UniFi clients matching the enabled cleanup rules, at the time and
+      on the days set in the dashboard. Only runs when at least one rule is on.
+    mode: single
+    triggers:
+      - trigger: time
+        at: input_datetime.unifi_cleanup_run_time
+    conditions:
+      - condition: or
+        conditions:
+          - condition: state
+            entity_id: input_boolean.unifi_cleanup_seen_rule
+            state: "on"
+          - condition: state
+            entity_id: input_boolean.unifi_cleanup_connected_rule
+            state: "on"
+      - condition: template
+        value_template: >-
+          {% set day_map = {
+               'Every day': [1, 2, 3, 4, 5, 6, 7],
+               'Weekdays (Mon-Fri)': [1, 2, 3, 4, 5],
+               'Weekend (Sat-Sun)': [6, 7],
+               'Monday': [1], 'Tuesday': [2], 'Wednesday': [3], 'Thursday': [4],
+               'Friday': [5], 'Saturday': [6], 'Sunday': [7] } %}
+          {{ now().isoweekday() in day_map.get(states('input_select.unifi_cleanup_run_days'), [1, 2, 3, 4, 5, 6, 7]) }}
+    actions:
+      - action: script.unifi_cleanup_run
+        data:
+          source: schedule
